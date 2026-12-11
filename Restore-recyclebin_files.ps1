@@ -5,6 +5,7 @@
 .DESCRIPTION
     This script connects to each SharePoint Online site listed in a provided text file and restores items deleted within the 
     last two days by a specific user ("MOD Administrator"). It authenticates using an Azure AD application with certificate-based authentication. 
+    Items are retrieved from both the first-stage and second-stage recycle bins.
     Items are restored in batches of up to 200 items per API call to avoid throttling issues. 
     The script logs detailed information about each step, including successful restorations, throttling events, and errors.
 
@@ -39,7 +40,7 @@
 $appID = "1e488dc4-1977-48ef-8d4d-9856f4e04536"  
 $thumbprint = "5EAD7303A5C7E27DB4245878AD554642940BA082"
 $tenant = "9cfc42cb-51da-4055-87e9-b20a170b6ba3"
-$Sites = Get-content -Path "C:\\temp\\SiteList_DeleteItems.txt"
+$Sites = Get-content -Path "C:\temp\SiteList_DeleteItems.txt"
 $batchSize = 50  # Number of items to restore per API call
 $DaysToGoBack = -2  # Number of days to look back for deleted items
 $DeletedByName = "MOD Administrator"  # Filter by user who deleted the items
@@ -62,7 +63,15 @@ function Write-Info {
 foreach ($SiteURL in $Sites) {
     Write-Info "Connecting to site: $SiteURL"
     Connect-PnPOnline -Url $SiteURL -ClientId $appID -Tenant $tenant -Thumbprint $thumbprint
-    $restoreSet = Get-PnPRecycleBinItem | Where-Object { $_.DeletedDate -gt (Get-Date).AddDays($DaysToGoBack) -and $_.DeletedByName -eq $DeletedByName }
+    $restoreSet = @(
+        @(
+            Get-PnPRecycleBinItem -FirstStage
+            Get-PnPRecycleBinItem -SecondStage
+        ) | Where-Object {
+            $_.DeletedDate -gt (Get-Date).AddDays($DaysToGoBack) -and
+            $_.DeletedByName -eq $DeletedByName
+        }
+    )
     $restoreSetCount = $restoreSet.Count
 
     # Batch restore using configured batch size
